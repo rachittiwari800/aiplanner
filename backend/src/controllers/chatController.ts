@@ -3,6 +3,8 @@ import { z } from 'zod';
 import OpenAI from 'openai';
 import { env } from '../config/env.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
+import { searchDestinations } from '../services/destinationService.js';
+import { getWeatherForecast } from '../services/weatherService.js';
 
 const openai = new OpenAI({
   apiKey: env.OPENAI_API_KEY || 'dummy_key',
@@ -96,6 +98,36 @@ function getSmartTravelResponse(query: string, context?: { destination?: string;
     `• You can save this trip to your **Trips** dashboard, check live weather, or get customized visa requirements in the sidebar anytime!`;
 }
 
+function extractWeatherLocation(message: string, destination?: string) {
+  if (destination?.trim()) return destination.trim();
+
+  const match = message.match(/\b(?:in|at|for)\s+([A-Za-z][A-Za-z .'-]{1,50}?)(?:\?|$)/i);
+  if (match?.[1]) return match[1].trim();
+
+  return '';
+}
+
+async function getLiveWeatherReply(message: string, context?: { destination?: string }) {
+  const location = extractWeatherLocation(message, context?.destination);
+  if (!location) return null;
+
+  const destinations = await searchDestinations(location);
+  if (!destinations.length) return null;
+
+  const place = destinations[0];
+  const weather = await getWeatherForecast(`${place.name}, ${place.region || place.country}`, place.latitude, place.longitude);
+  const dayLines = weather.days.map((day) =>
+    `• **${day.dayName}**: ${day.condition}, ${day.low}°C–${day.high}°C, ${day.precipitationProbability}% rain chance`
+  );
+
+  return `🌤️ **Live Weather for ${weather.location}**\n\n` +
+    `• **Now**: ${weather.current.temperature}°C (feels like ${weather.current.apparentTemperature}°C), ${weather.current.condition}\n` +
+    `• **Humidity**: ${weather.current.humidity}%\n` +
+    `• **Wind**: ${weather.current.windSpeed} km/h\n\n` +
+    `**5-day forecast**\n${dayLines.join('\n')}\n\n` +
+    `_Forecast updated from live weather data._`;
+}
+
 export const handleChatMessage = async (req: Request, res: Response) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -105,6 +137,18 @@ export const handleChatMessage = async (req: Request, res: Response) => {
   const { message, context } = parsed.data;
 
   try {
+    const weatherQuery = /\b(weather|forecast|temperature|rain|rainfall|climate)\b/i.test(message);
+    if (weatherQuery) {
+      try {
+        const weatherReply = await getLiveWeatherReply(message, context);
+        if (weatherReply) {
+          return sendSuccess(res, { reply: weatherReply, source: 'live-weather' }, 'Live weather response generated');
+        }
+      } catch (weatherError) {
+        console.warn('Live weather lookup failed, continuing with travel assistant:', weatherError);
+      }
+    }
+
     if (!env.OPENAI_API_KEY || env.OPENAI_API_KEY.includes('dummy')) {
       const reply = getSmartTravelResponse(message, context);
       return sendSuccess(res, { reply, source: 'ai-travel-engine' }, 'Response generated');

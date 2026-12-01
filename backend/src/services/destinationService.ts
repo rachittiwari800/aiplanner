@@ -68,8 +68,9 @@ interface WikimediaSummary {
 }
 
 export async function searchDestinations(query: string): Promise<DestinationSearchResult[]> {
+  const searchQuery = /^ladakh(?:\s*,\s*india)?$/i.test(query.trim()) ? 'Leh' : query.trim();
   const url = new URL('https://geocoding-api.open-meteo.com/v1/search');
-  url.searchParams.set('name', query);
+  url.searchParams.set('name', searchQuery);
   url.searchParams.set('count', '8');
   url.searchParams.set('language', 'en');
   url.searchParams.set('format', 'json');
@@ -80,6 +81,7 @@ export async function searchDestinations(query: string): Promise<DestinationSear
   }
 
   const data = await response.json() as GeocodingResponse;
+  const normalizeName = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
   const results = (data.results ?? []).map((result) => ({
     id: result.id,
     name: result.name,
@@ -89,12 +91,15 @@ export async function searchDestinations(query: string): Promise<DestinationSear
     latitude: result.latitude,
     longitude: result.longitude,
     timezone: result.timezone,
-  }));
+  })).sort((left, right) =>
+    Number(normalizeName(left.name) !== normalizeName(searchQuery)) -
+    Number(normalizeName(right.name) !== normalizeName(searchQuery))
+  );
 
   if (results.length) return results;
 
   const fallbackUrl = new URL('https://nominatim.openstreetmap.org/search');
-  fallbackUrl.searchParams.set('q', query);
+  fallbackUrl.searchParams.set('q', searchQuery);
   fallbackUrl.searchParams.set('format', 'jsonv2');
   fallbackUrl.searchParams.set('addressdetails', '1');
   fallbackUrl.searchParams.set('limit', '8');

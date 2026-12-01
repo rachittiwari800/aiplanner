@@ -26,7 +26,7 @@ export const getWeather = async (req: Request, res: Response) => {
       }
       lat = locations[0].latitude;
       lng = locations[0].longitude;
-      locName = locations[0].name;
+      locName = `${locations[0].name}, ${locations[0].region || locations[0].country}`;
     }
 
     const weather = await getWeatherForecast(locName, lat, lng);

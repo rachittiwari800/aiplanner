@@ -1,6 +1,7 @@
 import OpenAI from 'openai';
 import { env } from '../config/env.js';
 import { searchDestinations, searchLandmarks } from './destinationService.js';
+import { attachOfficialActivityPrices } from './activityPricingService.js';
 
 const openai = new OpenAI({
   apiKey: env.OPENAI_API_KEY || 'dummy_key',
@@ -54,7 +55,6 @@ You MUST respond ONLY with a valid JSON object strictly matching this schema:
           "title": "A specific real landmark name",
           "description": "Activity Description",
           "location": "The landmark location",
-          "estimatedCost": number,
           "category": "Sightseeing | Food & Drink | Adventure | Shopping | Culture | Relaxation",
           "coordinates": { "lat": number, "lng": number },
           "rating": 4.8
@@ -88,7 +88,7 @@ You MUST respond ONLY with a valid JSON object strictly matching this schema:
       throw new Error('Empty response from OpenAI');
     }
 
-    return JSON.parse(content);
+    return attachOfficialActivityPrices(JSON.parse(content), params.destination);
   } catch (error) {
     console.warn('⚠️ OpenAI API call failed or key missing. Returning fallback structured itinerary.', error);
     return await getMockItinerary(params);
@@ -113,7 +113,6 @@ async function getMockItinerary(params: GenerateItineraryParams) {
           title: `Visit ${landmarks[(i - 1) % landmarks.length]}`,
           description: `Spend the morning exploring ${landmarks[(i - 1) % landmarks.length]} and its surrounding area.`,
           location: landmarks[(i - 1) % landmarks.length],
-          estimatedCost: Math.round(params.budgetAmount * 0.05),
           category: 'Sightseeing',
           coordinates: profile.coordinatesForDay(i),
           rating: 4.9,
@@ -124,7 +123,6 @@ async function getMockItinerary(params: GenerateItineraryParams) {
           title: `Traditional ${params.destination} Lunch Experience`,
           description: 'Savor authentic local delicacies and fresh seasonal specialties.',
           location: 'Old Town Bistro',
-          estimatedCost: Math.round(params.budgetAmount * 0.03),
           category: 'Food & Drink',
           coordinates: profile.coordinatesForDay(i + 1),
           rating: 4.7,
@@ -135,7 +133,6 @@ async function getMockItinerary(params: GenerateItineraryParams) {
           title: `Sunset Viewpoint & Leisure Walk`,
           description: 'Unwind with panoramic scenic views and photography opportunities.',
           location: 'Scenic Panorama Deck',
-          estimatedCost: Math.round(params.budgetAmount * 0.02),
           category: 'Relaxation',
           coordinates: profile.coordinatesForDay(i + 2),
           rating: 4.8,
@@ -192,7 +189,7 @@ async function getMockItinerary(params: GenerateItineraryParams) {
     { id: 'pack_6', item: isColdMountain ? 'Thermals & Windproof Scarf' : 'Hand Sanitizer & Wet Wipes', category: 'Gear', packed: false },
   ];
 
-  return {
+  return attachOfficialActivityPrices({
     destination: params.destination,
     country: profile.country,
     coverImage,
@@ -209,7 +206,7 @@ async function getMockItinerary(params: GenerateItineraryParams) {
     },
     itinerary: days,
     packingList,
-  };
+  }, params.destination);
 }
 
 interface DestinationProfile {

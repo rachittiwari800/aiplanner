@@ -624,9 +624,12 @@ const PlannerTool: React.FC = () => {
                                   {act.location}
                                 </span>
                               ) : <span />}
-                              {act.estimatedCost !== undefined ? (
+                              {act.pricing?.status === 'verified' && act.pricing.label ? (
                                 <span className="font-semibold text-gray-800 dark:text-gray-200">
-                                  Est: {result.budget.currency} {act.estimatedCost.toLocaleString()}
+                                  Official price{act.pricing.verifiedAt ? ` (verified ${act.pricing.verifiedAt})` : ''}: {act.pricing.label}
+                                  {act.pricing.sourceUrl ? (
+                                    <> · <a href={act.pricing.sourceUrl} target="_blank" rel="noreferrer" className="text-purple-600 underline dark:text-purple-300">official source</a></>
+                                  ) : null}
                                 </span>
                               ) : null}
                             </div>

@@ -35,7 +35,12 @@ export interface SendItineraryEmailParams {
         description: string;
         location?: string | null;
         category: string;
-        estimatedCost?: number | null;
+        pricing?: {
+          status: 'verified' | 'unverified';
+          label?: string;
+          sourceUrl?: string;
+          verifiedAt?: string;
+        } | null;
       }>;
     }>;
     packingList: Array<{
@@ -117,7 +122,7 @@ function generateItineraryHtml(params: SendItineraryEmailParams): string {
               <div style="font-size: 14px; font-weight: 600; color: #1e293b;">${act.title}</div>
               <div style="font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.5;">${act.description}</div>
               ${act.location ? `<div style="font-size: 11px; color: #94a3b8; margin-top: 4px;">📍 ${act.location}</div>` : ''}
-              ${act.estimatedCost ? `<div style="font-size: 11px; font-weight: 600; color: #059669; margin-top: 2px;">Estimated: ${currency} ${act.estimatedCost.toLocaleString()}</div>` : ''}
+              ${act.pricing?.status === 'verified' && act.pricing.label ? `<div style="font-size: 11px; font-weight: 600; color: #059669; margin-top: 2px;">Official price${act.pricing.verifiedAt ? ` (verified ${act.pricing.verifiedAt})` : ''}: ${act.pricing.label}${act.pricing.sourceUrl ? ` · <a href="${act.pricing.sourceUrl}">official source</a>` : ''}</div>` : ''}
             </div>
           `
             )

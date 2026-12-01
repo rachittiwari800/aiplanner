@@ -8,8 +8,12 @@ export interface Activity {
   title: string;
   description: string;
   location?: string;
-  estimatedCost?: number;
-  currency?: string;
+  pricing?: {
+    status: 'verified' | 'unverified';
+    label?: string;
+    sourceUrl?: string;
+    verifiedAt?: string;
+  };
   category: ActivityCategory;
   coordinates?: {
     lat: number;
