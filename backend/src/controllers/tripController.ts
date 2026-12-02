@@ -6,19 +6,26 @@ import { sendSuccess, sendError } from '../utils/apiResponse.js';
 import { AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { sendItineraryEmail } from '../services/emailService.js';
 
+const dateSchema = z.string().date();
 const generateSchema = z.object({
   destination: z.string().min(2, 'Destination is required'),
-  startDate: z.string().min(1, 'Start date is required'),
-  endDate: z.string().min(1, 'End date is required'),
-  durationDays: z.number().min(1, 'Duration must be at least 1 day'),
+  startDate: dateSchema,
+  endDate: dateSchema,
+  durationDays: z.number().int().min(1).max(365),
   travelersCount: z.number().min(1).default(1),
   travelStyle: z.string().default('Balanced'),
-  budgetAmount: z.number().min(100),
+  budgetAmount: z.number().finite().min(100),
   currency: z.string().default('USD'),
   interests: z.array(z.string()).optional(),
+}).superRefine((trip, context) => {
+  const duration = (Date.parse(`${trip.endDate}T00:00:00.000Z`) - Date.parse(`${trip.startDate}T00:00:00.000Z`)) / 86400000;
+  if (duration < 1) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['endDate'], message: 'End date must be after start date' });
+  } else if (trip.durationDays !== duration) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['durationDays'], message: 'Duration must match the selected dates' });
+  }
 });
 
-const dateSchema = z.string().datetime({ offset: true }).or(z.string().date());
 const activitySchema = z.object({
   id: z.string().optional(),
   time: z.string().optional(),

@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { z } from 'zod';
 import { env } from '../config/env.js';
 import { searchDestinations, searchLandmarks } from './destinationService.js';
 import { attachOfficialActivityPrices } from './activityPricingService.js';
@@ -17,6 +18,71 @@ export interface GenerateItineraryParams {
   budgetAmount: number;
   currency: string;
   interests?: string[];
+}
+
+const generatedItinerarySchema = z.object({
+  destination: z.string().trim().min(1),
+  country: z.string().trim().min(1),
+  coverImage: z.string().url(),
+  budget: z.object({
+    totalEstimated: z.number().finite().nonnegative(),
+    currency: z.string().trim().min(1),
+    categories: z.object({
+      flights: z.number().finite().nonnegative(),
+      hotels: z.number().finite().nonnegative(),
+      food: z.number().finite().nonnegative(),
+      activities: z.number().finite().nonnegative(),
+      other: z.number().finite().nonnegative(),
+    }),
+  }),
+  itinerary: z.array(z.object({
+    dayNumber: z.number().int().positive(),
+    date: z.string().date(),
+    title: z.string().trim().min(1),
+    activities: z.array(z.object({
+      id: z.string().trim().min(1),
+      time: z.string().trim().min(1),
+      title: z.string().trim().min(1),
+      description: z.string().trim().min(1),
+      location: z.string().trim().min(1),
+      category: z.enum(['Sightseeing', 'Food & Drink', 'Adventure', 'Shopping', 'Culture', 'Relaxation', 'Travel']),
+      coordinates: z.object({
+        lat: z.number().finite().min(-90).max(90),
+        lng: z.number().finite().min(-180).max(180),
+      }),
+      rating: z.number().finite().min(0).max(5),
+    })).min(1),
+  })).min(1),
+  packingList: z.array(z.object({
+    id: z.string().trim().min(1),
+    item: z.string().trim().min(1),
+    category: z.string().trim().min(1),
+    packed: z.boolean(),
+  })).min(1),
+});
+
+function parseGeneratedItinerary(value: unknown, params: GenerateItineraryParams) {
+  const parsed = generatedItinerarySchema.safeParse(value);
+  if (!parsed.success) {
+    return parsed;
+  }
+
+  const start = new Date(`${params.startDate}T00:00:00.000Z`);
+  const scheduleMatchesRequest = parsed.data.itinerary.length === params.durationDays &&
+    parsed.data.itinerary.every((day, index) => {
+      const expectedDate = new Date(start);
+      expectedDate.setUTCDate(start.getUTCDate() + index);
+      return day.dayNumber === index + 1 && day.date === expectedDate.toISOString().slice(0, 10);
+    });
+
+  if (!scheduleMatchesRequest) {
+    return {
+      success: false as const,
+      error: new Error('Itinerary days or dates do not match the requested trip'),
+    };
+  }
+
+  return parsed;
 }
 
 export async function generateItineraryAI(params: GenerateItineraryParams) {
@@ -68,11 +134,12 @@ You MUST respond ONLY with a valid JSON object strictly matching this schema:
   ]
 }`;
 
-  try {
-    if (!env.OPENAI_API_KEY || env.OPENAI_API_KEY.includes('dummy')) {
-      return await getMockItinerary(params);
-    }
+  if (!env.OPENAI_API_KEY || env.OPENAI_API_KEY.includes('dummy')) {
+    return getValidatedMockItinerary(params);
+  }
 
+  let content: string | null;
+  try {
     const response = await openai.chat.completions.create({
       model: 'gpt-4o',
       messages: [
@@ -83,16 +150,40 @@ You MUST respond ONLY with a valid JSON object strictly matching this schema:
       temperature: 0.7,
     });
 
-    const content = response.choices[0].message.content;
+    content = response.choices[0].message.content;
     if (!content) {
       throw new Error('Empty response from OpenAI');
     }
-
-    return attachOfficialActivityPrices(JSON.parse(content), params.destination);
   } catch (error) {
     console.warn('⚠️ OpenAI API call failed or key missing. Returning fallback structured itinerary.', error);
-    return await getMockItinerary(params);
+    return getValidatedMockItinerary(params);
   }
+
+  let responseData: unknown;
+  try {
+    responseData = JSON.parse(content);
+  } catch (error) {
+    console.warn('⚠️ OpenAI returned invalid JSON. Returning fallback structured itinerary.', error);
+    return getValidatedMockItinerary(params);
+  }
+
+  const parsed = parseGeneratedItinerary(responseData, params);
+  if (!parsed.success) {
+    console.warn('⚠️ OpenAI returned an invalid itinerary structure. Returning fallback structured itinerary.', parsed.error);
+    return getValidatedMockItinerary(params);
+  }
+
+  return attachOfficialActivityPrices(parsed.data, params.destination);
+}
+
+async function getValidatedMockItinerary(params: GenerateItineraryParams) {
+  const mockItinerary = await getMockItinerary(params);
+  const parsed = parseGeneratedItinerary(mockItinerary, params);
+  if (!parsed.success) {
+    throw new Error(`Fallback itinerary failed validation: ${parsed.error.message}`);
+  }
+
+  return attachOfficialActivityPrices(parsed.data, params.destination);
 }
 
 async function getMockItinerary(params: GenerateItineraryParams) {
@@ -104,7 +195,7 @@ async function getMockItinerary(params: GenerateItineraryParams) {
   for (let i = 1; i <= daysCount; i++) {
     days.push({
       dayNumber: i,
-      date: `Day ${i}`,
+      date: new Date(Date.parse(`${params.startDate}T00:00:00.000Z`) + (i - 1) * 86400000).toISOString().slice(0, 10),
       title: i === 1 ? 'Arrival & Local Exploration' : i === daysCount ? 'Farewell & Cultural Shopping' : `Highlights & Adventure Day ${i}`,
       activities: [
         {
